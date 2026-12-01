@@ -14,7 +14,6 @@ jobs:
     timeout-minutes: 50
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         include:
           - runner: macos-15
@@ -46,7 +45,8 @@ jobs:
           grep -Fx "Xcode $EXPECTED_XCODE" "$RUNNER_TEMP/diagnostics/xcode-version.log"
           xcrun swift --version | tee "$RUNNER_TEMP/diagnostics/swift-version.log"
       - name: Prepare the requested Simulator runtime
-        id: simulator
+        id: runtime
+        timeout-minutes: 24
         shell: bash
         run: |
           find_runtime() {
@@ -67,16 +67,26 @@ jobs:
           PYTHON
           }
           if ! runtime="$(find_runtime)"; then
-            xcodebuild -downloadPlatform iOS 2>&1 | tee "$RUNNER_TEMP/diagnostics/runtime-download.log"
+            xcodebuild -downloadPlatform iOS -buildVersion "$EXPECTED_IOS" 2>&1 | tee "$RUNNER_TEMP/diagnostics/runtime-download.log"
             runtime="$(find_runtime)"
           fi
           read -r runtime_id runtime_version <<< "$runtime"
-          simulator_id="$(xcrun simctl create "JXSegmentedView-CI-$EXPECTED_IOS" "$SIMULATOR_TYPE" "$runtime_id")"
+          echo "id=$runtime_id" >> "$GITHUB_OUTPUT"
+          echo "version=$runtime_version" >> "$GITHUB_OUTPUT"
+      - name: Boot a dedicated Simulator
+        id: simulator
+        timeout-minutes: 8
+        shell: bash
+        env:
+          RUNTIME_ID: ${{ steps.runtime.outputs.id }}
+          RUNTIME_VERSION: ${{ steps.runtime.outputs.version }}
+        run: |
+          set -o pipefail
+          simulator_id="$(xcrun simctl create "JXSegmentedView-CI-$RUNTIME_VERSION" "$SIMULATOR_TYPE" "$RUNTIME_ID")"
           echo "id=$simulator_id" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$simulator_id"
-          xcrun simctl bootstatus "$simulator_id" -b
+          xcrun simctl bootstatus "$simulator_id" -b 2>&1 | tee "$RUNNER_TEMP/diagnostics/simulator-boot.log"
           xcrun simctl getenv "$simulator_id" SIMULATOR_RUNTIME_VERSION | tee "$RUNNER_TEMP/diagnostics/simulator-version.log"
-          grep -Fx "$runtime_version" "$RUNNER_TEMP/diagnostics/simulator-version.log"
+          grep -Fx "$RUNTIME_VERSION" "$RUNNER_TEMP/diagnostics/simulator-version.log"
       - name: Test Swift 6 library
         shell: bash
         run: |
