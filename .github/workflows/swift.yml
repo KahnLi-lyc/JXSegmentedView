@@ -67,7 +67,12 @@ jobs:
           PYTHON
           }
           if ! runtime="$(find_runtime)"; then
-            xcodebuild -downloadPlatform iOS -buildVersion "$EXPECTED_IOS" 2>&1 | tee "$RUNNER_TEMP/diagnostics/runtime-download.log"
+            # Xcode 16.0 downloads its bundled SDK's runtime and has no -buildVersion option.
+            download_arguments=(-downloadPlatform iOS)
+            if [[ "$EXPECTED_XCODE" != 16.0 ]]; then
+              download_arguments+=(-buildVersion "$EXPECTED_IOS")
+            fi
+            xcodebuild "${download_arguments[@]}" 2>&1 | tee "$RUNNER_TEMP/diagnostics/runtime-download.log"
             runtime="$(find_runtime)"
           fi
           read -r runtime_id runtime_version <<< "$runtime"
