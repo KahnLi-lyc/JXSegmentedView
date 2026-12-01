@@ -99,7 +99,8 @@ public func makeConsumerView() -> UIView {
     animator.stop()
     segmented.dataSource = dataSource
     segmented.delegate = delegate
-    segmented.indicators = [CustomIndicator()]
+    segmented.glassTrackInsets = .zero
+    segmented.indicators = [CustomIndicator(), JXSegmentedIndicatorGlassView()]
     segmented.listContainer = CustomContainer(dataSource: delegate)
     segmented.reloadData()
     return segmented

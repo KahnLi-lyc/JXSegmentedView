@@ -16,27 +16,12 @@ public protocol JXSegmentedIndicatorProtocol: UIView {
     /// 如果有多个indicator的isIndicatorConvertToItemFrameEnabled为true，则以最后一个isIndicatorConvertToItemFrameEnabled为true的indicator为准。
     var isIndicatorConvertToItemFrameEnabled: Bool { get }
     
-    /// 视图重置状态时调用，已当前选中的index更新状态
-    /// param selectedIndex 当前选中的index
-    /// param selectedCellFrame 当前选中的cellFrame
-    /// param contentSize collectionView的contentSize
-    /// - Parameter model: model description
+    /// 布局或重载时，根据选中项和内容范围刷新指示器。
     func refreshIndicatorState(model: JXSegmentedIndicatorSelectedParams)
 
-    /// contentScrollView在进行手势滑动时，处理指示器跟随手势变化UI逻辑；
-    /// param selectedIndex 当前选中的index
-    /// param leftIndex 正在过渡中的两个cell，相对位置在左边的cell的index
-    /// param leftCellFrame 正在过渡中的两个cell，相对位置在左边的cell的frame
-    /// param rightIndex 正在过渡中的两个cell，相对位置在右边的cell的index
-    /// param rightCellFrame 正在过渡中的两个cell，相对位置在右边的cell的frame
-    /// param percent 过渡百分比
-    /// - Parameter model: model description
+    /// 分页手势过渡时，根据两端标签几何与进度更新指示器。
     func contentScrollViewDidScroll(model: JXSegmentedIndicatorTransitionParams)
 
-    /// 点击选中了某一个item
-    /// param selectedIndex 选中的index
-    /// param selectedCellFrame 选中的cellFrame
-    /// param selectedType 选中的类型
-    /// - Parameter model: model description
+    /// 点按、代码选择或分页完成时，将指示器定位到目标标签。
     func selectItem(model: JXSegmentedIndicatorSelectedParams)
 }

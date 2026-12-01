@@ -23,6 +23,7 @@ open class JXSegmentedCollectionView: UICollectionView {
         }
     }
 
+    /// 让指示器位于标签后方，并随横向内容一起滚动。
     open override func layoutSubviews() {
         super.layoutSubviews()
 

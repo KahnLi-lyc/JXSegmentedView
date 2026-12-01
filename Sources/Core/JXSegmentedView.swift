@@ -149,7 +149,8 @@ public extension JXSegmentedViewDelegate {
     func segmentedView(_ segmentedView: JXSegmentedView, canClickItemAt index: Int) -> Bool { return true }
 }
 
-/// 内部会自己找到父UIViewController，然后将其automaticallyAdjustsScrollViewInsets设置为false，这一点请知晓。
+/// 管理标签、选中指示器和分页内容的分段栏。
+/// 在主线程设置数据源、布局及选择，内部监听分页滚动位置并更新标签。
 open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
     open weak var dataSource: JXSegmentedViewDataSource? {
         didSet {
@@ -159,7 +160,9 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
         }
     }
     open weak var delegate: JXSegmentedViewDelegate?
+    /// 承载标签和指示器的横向集合视图。
     open private(set) var collectionView: JXSegmentedCollectionView!
+    /// 提供分页位置的滚动视图。给 ``listContainer`` 赋值时会自动连接。
     open var contentScrollView: UIScrollView? {
         willSet {
             contentOffsetObservation = nil
@@ -185,12 +188,29 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
             contentScrollView = listContainer?.contentScrollView()
         }
     }
-    /// indicators的元素必须是遵从JXSegmentedIndicatorProtocol协议的UIView及其子类
+    /// 随标签滚动的指示器，依次铺在标签下方。元素必须是遵从指示器协议的视图。
     open var indicators = [JXSegmentedIndicatorProtocol]() {
         didSet {
             collectionView.indicators = indicators
+            if !isFirstLayoutSubviews {
+                refreshGlassIndicators()
+            }
         }
     }
+    /// 独立的玻璃底槽。默认 `nil`，赋值为 `.zero` 时占满分段栏的可视范围。
+    ///
+    /// 边距使用物理方向。底槽固定于可视范围，适用于仅底槽或与玻璃胶囊组合的布局。
+    /// iOS 26 使用 clear Liquid Glass，较早系统使用 `tertiarySystemFill`。
+    open var glassTrackInsets: UIEdgeInsets? {
+        didSet {
+            if glassTrackInsets == nil {
+                glassTrackView?.removeFromSuperview()
+                glassTrackView = nil
+            }
+            setNeedsLayout()
+        }
+    }
+
     /// 初始化或者reloadData之前设置，用于指定默认的index
     open var defaultSelectedIndex: Int = 0 {
         didSet {
@@ -208,6 +228,11 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
     /// 点击切换的时候，contentScrollView的切换是否需要动画
     open var isContentScrollViewClickTransitionAnimationEnabled: Bool = true
 
+    private var glassTrackView: JXSegmentedGlassTrackView?
+    private var allowsProgrammaticScrollAnimation: Bool {
+        guard UIAccessibility.isReduceMotionEnabled else { return true }
+        return glassTrackInsets == nil && !indicators.contains { $0 is JXSegmentedIndicatorGlassView }
+    }
     private var itemDataSource = [JXSegmentedBaseItemModel]()
     private var innerItemSpacing: CGFloat = 0
     private var lastContentOffset: CGPoint = CGPoint.zero
@@ -234,6 +259,7 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
         collectionView = JXSegmentedCollectionView(frame: CGRect.zero, collectionViewLayout: layout)
+        collectionView.accessibilityIdentifier = collectionView.accessibilityIdentifier ?? "JXSegmentedView.items"
         collectionView.backgroundColor = .clear
         collectionView.showsVerticalScrollIndicator = false
         collectionView.showsHorizontalScrollIndicator = false
@@ -252,21 +278,10 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
             segmentedView(horizontalFlipForView: collectionView)
         }
         addSubview(collectionView)
+        accessibilityIdentifier = accessibilityIdentifier ?? "JXSegmentedView"
     }
 
-    open override func willMove(toSuperview newSuperview: UIView?) {
-        super.willMove(toSuperview: newSuperview)
-
-        var nextResponder: UIResponder? = newSuperview
-        while nextResponder != nil {
-            if let parentVC = nextResponder as? UIViewController  {
-                parentVC.automaticallyAdjustsScrollViewInsets = false
-                break
-            }
-            nextResponder = nextResponder?.next
-        }
-    }
-
+    /// 更新标签视口，并让底槽跟随视口而不跟随内容偏移。
     open override func layoutSubviews() {
         super.layoutSubviews()
 
@@ -282,8 +297,10 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
                 collectionView.frame = targetFrame
                 collectionView.collectionViewLayout.invalidateLayout()
                 collectionView.reloadData()
+                refreshGlassIndicators()
             }
         }
+        layoutGlassTrack()
     }
 
     //MARK: - Public
@@ -296,18 +313,19 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
         return cell as! JXSegmentedBaseCell
     }
 
+    /// 重新读取标签和列表数据，并同步当前选中项与玻璃装饰。
     open func reloadData() {
         reloadDataWithoutListContainer()
         listContainer?.reloadData()
     }
 
+    /// 重新读取标签并刷新指示器，保留已加载的分页列表。
     open func reloadDataWithoutListContainer() {
         selectionGeneration &+= 1
         scrollingTargetIndex = -1
         dataSource?.reloadData(selectedIndex: selectedIndex)
-        if let itemSource = dataSource?.itemDataSource(in: self) {
-            itemDataSource = itemSource
-        }
+        itemDataSource = dataSource?.itemDataSource(in: self) ?? []
+        glassTrackView?.isHidden = itemDataSource.isEmpty
         if selectedIndex < 0 || selectedIndex >= itemDataSource.count {
             defaultSelectedIndex = 0
             selectedIndex = 0
@@ -387,30 +405,12 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
                 , y: 0), animated: false)
         }
 
-        for indicator in indicators {
-            if itemDataSource.isEmpty {
-                indicator.isHidden = true
-            }else {
-                indicator.isHidden = false
-                let selectedItemFrame = getItemFrameAt(index: selectedIndex)
-                let indicatorParams = JXSegmentedIndicatorSelectedParams(currentSelectedIndex: selectedIndex,
-                                                                         currentSelectedItemFrame: selectedItemFrame,
-                                                                         selectedType: .unknown,
-                                                                         currentItemContentWidth: dataSource?.segmentedView(self, widthForItemContentAt: selectedIndex) ?? 0,
-                                                                         collectionViewContentSize: CGSize(width: totalContentWidth, height: bounds.size.height))
-                indicator.refreshIndicatorState(model: indicatorParams)
-
-                if indicator.isIndicatorConvertToItemFrameEnabled {
-                    var indicatorConvertToItemFrame = indicator.frame
-                    indicatorConvertToItemFrame.origin.x -= selectedItemFrame.origin.x
-                    itemDataSource[selectedIndex].indicatorConvertToItemFrame = indicatorConvertToItemFrame
-                }
-            }
-        }
+        refreshIndicators(contentSize: CGSize(width: totalContentWidth, height: bounds.height))
         collectionView.reloadData()
         collectionView.collectionViewLayout.invalidateLayout()
     }
 
+    /// 重新配置指定位置的标签。标签尺寸或数量发生变化时请调用 ``reloadData()``。
     open func reloadItem(at index: Int) {
         guard index >= 0 && index < itemDataSource.count else {
             return
@@ -536,6 +536,54 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
 
 
     //MARK: - Private
+    private func layoutGlassTrack() {
+        guard let insets = glassTrackInsets else { return }
+        let track = glassTrackView ?? JXSegmentedGlassTrackView()
+        if glassTrackView == nil {
+            glassTrackView = track
+            insertSubview(track, belowSubview: collectionView)
+        }
+        let viewport = collectionView.frame
+        let insetFrame = viewport.inset(by: insets)
+        let frame: CGRect = insetFrame.width > 0 && insetFrame.height > 0 ? viewport.intersection(insetFrame) : .null
+        track.frame = frame.isNull ? .zero : frame
+        track.isHidden = itemDataSource.isEmpty || frame.isEmpty
+    }
+
+    private func refreshGlassIndicators() {
+        refreshIndicators(contentSize: collectionView.contentSize, glassOnly: true)
+    }
+
+    private func refreshIndicators(contentSize: CGSize, glassOnly: Bool = false) {
+        let updates = glassOnly ? indicators.filter { $0 is JXSegmentedIndicatorGlassView } : indicators
+        guard !updates.isEmpty else { return }
+        let hasSelection = itemDataSource.indices.contains(selectedIndex)
+        for indicator in updates {
+            indicator.isHidden = !hasSelection
+        }
+        guard hasSelection else { return }
+
+        let itemFrame = getItemFrameAt(index: selectedIndex)
+        let params = JXSegmentedIndicatorSelectedParams(
+            currentSelectedIndex: selectedIndex, currentSelectedItemFrame: itemFrame,
+            selectedType: .unknown,
+            currentItemContentWidth: dataSource?.segmentedView(self, widthForItemContentAt: selectedIndex) ?? 0,
+            collectionViewContentSize: contentSize
+        )
+        for indicator in updates {
+            indicator.refreshIndicatorState(model: params)
+        }
+        if let maskingIndicator = indicators.last(where: \.isIndicatorConvertToItemFrameEnabled),
+           updates.contains(where: { $0 === maskingIndicator }) {
+            var frame = maskingIndicator.frame
+            frame.origin.x -= itemFrame.origin.x
+            itemDataSource[selectedIndex].indicatorConvertToItemFrame = frame
+            if glassOnly, let cell = collectionView.cellForItem(at: IndexPath(item: selectedIndex, section: 0)) as? JXSegmentedBaseCell {
+                cell.reloadData(itemModel: itemDataSource[selectedIndex], selectedType: .unknown)
+            }
+        }
+    }
+
     private func clickSelectItemAt(index: Int) {
         guard delegate?.segmentedView(self, canClickItemAt: index) != false else {
             return
@@ -559,6 +607,7 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
                 delegate?.segmentedView(self, didClickSelectedItemAt: index)
                 listContainer?.didClickSelectedItem(at: index)
             }else if selectedType == .scroll {
+                if scrollingTargetIndex != -1 { refreshGlassIndicators() }
                 delegate?.segmentedView(self, didScrollSelectedItemAt: index)
             }
             delegate?.segmentedView(self, didSelectedItemAt: index)
@@ -594,21 +643,23 @@ open class JXSegmentedView: UIView, JXSegmentedViewRTLCompatible {
                     guard let self, self.selectionGeneration == generation,
                           self.selectedIndex == index, index < self.itemDataSource.count,
                           index < self.collectionView.numberOfItems(inSection: 0) else { return }
-                    self.collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: true)
+                    self.collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: self.allowsProgrammaticScrollAnimation)
                 }
             }else if selectedType == .scroll {
                 //滚动选中的直接处理
-                collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: true)
+                collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: allowsProgrammaticScrollAnimation)
             }
         }else {
-            collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: true)
+            collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: allowsProgrammaticScrollAnimation)
         }
 
         if contentScrollView != nil && (selectedType == .click || selectedType == .code) {
-            contentScrollView!.setContentOffset(CGPoint(x: contentScrollView!.bounds.size.width*CGFloat(index), y: 0), animated: isContentScrollViewClickTransitionAnimationEnabled)
+            contentScrollView!.setContentOffset(CGPoint(x: contentScrollView!.bounds.size.width*CGFloat(index), y: 0), animated: isContentScrollViewClickTransitionAnimationEnabled && allowsProgrammaticScrollAnimation)
         }
 
         selectedIndex = index
+        // UIKit 仍会向辅助功能报告集合视图的原生选中项。
+        collectionView.selectItem(at: IndexPath(item: index, section: 0), animated: false, scrollPosition: [])
 
         let currentSelectedItemFrame = getSelectedItemFrameAt(index: selectedIndex)
         for indicator in indicators {

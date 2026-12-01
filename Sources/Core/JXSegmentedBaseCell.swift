@@ -14,8 +14,10 @@ public typealias JXSegmentedCellSelectedAnimationClosure = @MainActor @Sendable 
 open class JXSegmentedBaseCell: UICollectionViewCell, JXSegmentedViewRTLCompatible {
     open var itemModel: JXSegmentedBaseItemModel?
     open var animator: JXSegmentedAnimator?
+    private var generatedAccessibilityIdentifier: String?
     private var selectedAnimationClosureArray = [JXSegmentedCellSelectedAnimationClosure]()
 
+    /// 结束旧标签的选中动画，等待新模型配置复用视图。
     open override func prepareForReuse() {
         super.prepareForReuse()
 
@@ -85,11 +87,22 @@ open class JXSegmentedBaseCell: UICollectionViewCell, JXSegmentedViewRTLCompatib
         }
     }
 
+    /// 配置当前索引和选中状态，并保留宿主设置的辅助功能标识。
     open func reloadData(itemModel: JXSegmentedBaseItemModel, selectedType: JXSegmentedViewItemSelectedType) {
         animator?.stop()
         animator = nil
         selectedAnimationClosureArray.removeAll()
         self.itemModel = itemModel
+        if accessibilityIdentifier == nil || accessibilityIdentifier == generatedAccessibilityIdentifier {
+            let identifier = "JXSegmentedView.item.\(itemModel.index)"
+            generatedAccessibilityIdentifier = identifier
+            accessibilityIdentifier = identifier
+        }
+        if itemModel.isSelected {
+            accessibilityTraits.insert(.selected)
+        } else {
+            accessibilityTraits.remove(.selected)
+        }
 
         if itemModel.isSelectedAnimable {
             if canStartSelectedAnimation(itemModel: itemModel, selectedType: selectedType) {

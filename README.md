@@ -1,5 +1,5 @@
 > 自有 master 现面向 Swift 6.0+ 工具链、Swift 6 语言模式和 iOS 16+。
-> 升级前阅读 [Swift 6 迁移指南](docs/SWIFT6_MIGRATION.md)；原上游说明中的旧系统／工具链范围不再适用于当前 SPM 分发。
+> 2.0.0 加入可选的玻璃底槽和选中胶囊。升级前阅读 [2.0.0 迁移指南](docs/2.0.0-MIGRATION.md) 和 [Swift 6 迁移指南](docs/SWIFT6_MIGRATION.md)。
 
 > **Independently maintained SwiftPM fork (`master`)** — based on upstream
 > [pujiaxin33/JXSegmentedView 1.4.1](https://github.com/pujiaxin33/JXSegmentedView/tree/fbbf965d7396bd99ac1ce88a80b6c950b85313f6).
@@ -7,7 +7,7 @@
 > UIKit title state color restoration and automatic normal/selected font widths.
 > See [maintenance notes](docs/MAINTENANCE.md) for provenance and Simulator tests,
 > and [branching guide](docs/BRANCHING.md) for development and upstream updates.
-> Pin a reviewed full commit from `master`; `spm` remains a frozen compatibility branch.
+> See the [UIKit glass demo](Demo/README.md). The `spm` branch remains frozen.
 
 <div align=center><img src="Example/JXSegmentedViewExample/Image/JXSegmentedViewSmall.png" width="467" height="84" /></div>
 

@@ -59,9 +59,11 @@ public protocol JXSegmentedListContainerViewDataSource {
     @objc optional func scrollViewClass(in listContainerView: JXSegmentedListContainerView) -> AnyClass
 }
 
+/// 按页加载列表并转发其可见生命周期。
 open class JXSegmentedListContainerView: UIView, JXSegmentedViewListContainer, JXSegmentedViewRTLCompatible {
     open private(set) var type: JXSegmentedListContainerType
     open private(set) weak var dataSource: JXSegmentedListContainerViewDataSource?
+    /// 宿主可定位的分页滚动视图。
     open private(set) var scrollView: UIScrollView!
     /// 已经加载过的列表字典。key是index，value是对应的列表
     open private(set) var validListDict = [Int:JXSegmentedListContainerViewListDelegate]()
@@ -165,6 +167,8 @@ open class JXSegmentedListContainerView: UIView, JXSegmentedViewListContainer, J
             //让外部统一访问scrollView
             scrollView = collectionView
         }
+        accessibilityIdentifier = accessibilityIdentifier ?? "JXSegmentedView.listContainer"
+        scrollView.accessibilityIdentifier = scrollView.accessibilityIdentifier ?? "JXSegmentedView.pages"
     }
 
     open override func willMove(toSuperview newSuperview: UIView?) {
@@ -179,6 +183,7 @@ open class JXSegmentedListContainerView: UIView, JXSegmentedViewListContainer, J
         }
     }
 
+    /// 同步分页尺寸与已加载列表的位置。
     open override func layoutSubviews() {
         super.layoutSubviews()
 
@@ -232,6 +237,7 @@ open class JXSegmentedListContainerView: UIView, JXSegmentedViewListContainer, J
         }
     }
 
+    /// 回收旧列表并根据数据源重新加载当前页。
     open func reloadData() {
         guard let dataSource = dataSource else { return }
         if currentIndex < 0 || currentIndex >= dataSource.numberOfLists(in: self) {

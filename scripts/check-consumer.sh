@@ -27,12 +27,13 @@ if [[ ! -f "$PACKAGE_WORKSPACE/contents.xcworkspacedata" ]]; then
 </Workspace>
 WORKSPACE
 fi
+DERIVED_DATA_ROOT="${JX_CONSUMER_DERIVED_DATA_ROOT:-$OUTPUT_DIRECTORY}"
 status=0
 for mode in 5 6; do
   echo "Building Swift $mode consumer of the Swift 6 JXSegmentedView package"
   if ! xcodebuild -workspace "$PACKAGE_WORKSPACE" -scheme "ConsumerSwift$mode" \
     -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath "$OUTPUT_DIRECTORY/Swift$mode/DerivedData" \
+    -derivedDataPath "$DERIVED_DATA_ROOT/Swift$mode/DerivedData" \
     -resultBundlePath "$OUTPUT_DIRECTORY/Swift$mode.xcresult" \
     -jobs "${XCODEBUILD_JOBS:-2}" \
     SWIFT_STRICT_CONCURRENCY=complete CODE_SIGNING_ALLOWED=NO \

@@ -1,3 +1,5 @@
+> The SwiftPM fork requires Xcode 16 or later, Swift tools 6.0, and iOS 16. Version 2.0.0 adds an optional glass track and selection capsule. See the [migration guide](docs/2.0.0-MIGRATION.md) and [UIKit demo](Demo/README.md).
+
 <div align=center><img src="Example/JXSegmentedViewExample/Image/JXSegmentedViewSmall.png" width="467" height="84" /></div>
 
 [![platform](https://img.shields.io/badge/platform-iOS-blue.svg?style=plastic)](#)

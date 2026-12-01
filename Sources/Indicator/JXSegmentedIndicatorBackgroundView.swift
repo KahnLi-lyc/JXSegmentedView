@@ -8,7 +8,7 @@
 
 import UIKit
 
-/// 不支持indicatorPosition、verticalOffset。默认垂直居中。
+/// 显示在标签下方的背景胶囊。默认垂直居中，可通过位置和纵向偏移调整。
 open class JXSegmentedIndicatorBackgroundView: JXSegmentedIndicatorBaseView {
     @available(*, deprecated, renamed: "indicatorWidthIncrement")
     open var backgroundWidthIncrement: CGFloat = 20 {
@@ -30,8 +30,7 @@ open class JXSegmentedIndicatorBackgroundView: JXSegmentedIndicatorBaseView {
     open override func refreshIndicatorState(model: JXSegmentedIndicatorSelectedParams) {
         super.refreshIndicatorState(model: model)
 
-        backgroundColor = indicatorColor
-        layer.cornerRadius = getIndicatorCornerRadius(itemFrame: model.currentSelectedItemFrame)
+        updateAppearance(cornerRadius: getIndicatorCornerRadius(itemFrame: model.currentSelectedItemFrame))
 
         let width = getIndicatorWidth(itemFrame: model.currentSelectedItemFrame, itemContentWidth: model.currentItemContentWidth)
         let height = getIndicatorHeight(itemFrame: model.currentSelectedItemFrame)
@@ -80,7 +79,7 @@ open class JXSegmentedIndicatorBackgroundView: JXSegmentedIndicatorBaseView {
         var toFrame = self.frame
         toFrame.origin.x = model.currentSelectedItemFrame.origin.x + (model.currentSelectedItemFrame.size.width - width)/2
         toFrame.size.width = width
-        if canSelectedWithAnimation(model: model) {
+        if allowsSelectionAnimation && canSelectedWithAnimation(model: model) {
             UIView.animate(withDuration: scrollAnimationDuration, delay: 0, options: .curveEaseOut, animations: {
                 self.frame = toFrame
             }) { (_) in
@@ -89,4 +88,11 @@ open class JXSegmentedIndicatorBackgroundView: JXSegmentedIndicatorBaseView {
             frame = toFrame
         }
     }
+
+    func updateAppearance(cornerRadius: CGFloat) {
+        backgroundColor = indicatorColor
+        layer.cornerRadius = cornerRadius
+    }
+
+    var allowsSelectionAnimation: Bool { true }
 }
