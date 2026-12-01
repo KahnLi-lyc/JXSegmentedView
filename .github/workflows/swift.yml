@@ -16,13 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-15-intel
             xcode: '26.0.1'
             developer_dir: /Applications/Xcode_26.0.1.app/Contents/Developer
             ios: '26.0'
             device: com.apple.CoreSimulator.SimDeviceType.iPhone-17
             artifact: jxsegmentedview-xcode-26-0-1-ios-26-0
-          - runner: macos-15
+          - runner: macos-15-intel
             xcode: '16.0'
             developer_dir: /Applications/Xcode_16.app/Contents/Developer
             ios: '18.0'
