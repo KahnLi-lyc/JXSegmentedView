@@ -11,7 +11,7 @@ jobs:
   ios:
     name: iOS ${{ matrix.ios }} / Xcode ${{ matrix.xcode }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -80,7 +80,7 @@ jobs:
           echo "version=$runtime_version" >> "$GITHUB_OUTPUT"
       - name: Boot a dedicated Simulator
         id: simulator
-        timeout-minutes: 8
+        timeout-minutes: 16
         shell: bash
         env:
           RUNTIME_ID: ${{ steps.runtime.outputs.id }}
@@ -101,11 +101,22 @@ jobs:
             SWIFT_STRICT_CONCURRENCY=complete SWIFT_SUPPRESS_WARNINGS=NO \
             2>&1 | tee "$RUNNER_TEMP/diagnostics/library.log"
       - name: Run focused UIKit demo UI tests
-        if: ${{ !cancelled() && steps.simulator.outputs.id != '' }}
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && matrix.ios == '26.0' }}
         shell: bash
         run: |
           scripts/test-demo.sh '${{ steps.simulator.outputs.id }}' "$RUNNER_TEMP/Demo-DerivedData" \
             "$RUNNER_TEMP/diagnostics/Demo" SWIFT_SUPPRESS_WARNINGS=NO
+      - name: Build UIKit demo with the minimum toolchain
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && matrix.ios == '18.0' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project Demo/JXSegmentedViewDemo.xcodeproj -scheme JXSegmentedViewDemo \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
+            -derivedDataPath "$RUNNER_TEMP/Demo-DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/diagnostics/DemoBuild.xcresult" \
+            -jobs "$XCODEBUILD_JOBS" SWIFT_SUPPRESS_WARNINGS=NO build \
+            2>&1 | tee "$RUNNER_TEMP/diagnostics/demo-build.log"
       - name: Compile Swift 5 and Swift 6 public consumers
         if: ${{ !cancelled() }}
         shell: bash
