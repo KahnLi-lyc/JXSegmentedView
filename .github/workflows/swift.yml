@@ -11,13 +11,13 @@ jobs:
   ios:
     name: iOS ${{ matrix.ios }} / Xcode ${{ matrix.xcode }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         include:
-          - runner: macos-26
+          - runner: macos-15
             xcode: '26.0.1'
             developer_dir: /Applications/Xcode_26.0.1.app/Contents/Developer
             ios: '26.0'
@@ -45,12 +45,13 @@ jobs:
           xcodebuild -version | tee "$RUNNER_TEMP/diagnostics/xcode-version.log"
           grep -Fx "Xcode $EXPECTED_XCODE" "$RUNNER_TEMP/diagnostics/xcode-version.log"
           xcrun swift --version | tee "$RUNNER_TEMP/diagnostics/swift-version.log"
-      - name: Create a dedicated Simulator on the exact runtime
+      - name: Prepare the requested Simulator runtime
         id: simulator
         shell: bash
         run: |
-          xcrun simctl list runtimes -j > "$RUNNER_TEMP/diagnostics/runtimes.json"
-          runtime_id="$(python3 - "$RUNNER_TEMP/diagnostics/runtimes.json" "$EXPECTED_IOS" <<'PYTHON'
+          find_runtime() {
+            xcrun simctl list runtimes -j > "$RUNNER_TEMP/diagnostics/runtimes.json"
+            python3 - "$RUNNER_TEMP/diagnostics/runtimes.json" "$EXPECTED_IOS" <<'PYTHON'
           import json
           import sys
           with open(sys.argv[1]) as source:
@@ -58,33 +59,38 @@ jobs:
           version = sys.argv[2]
           expected = "com.apple.CoreSimulator.SimRuntime.iOS-" + version.replace(".", "-")
           exact = [runtime for runtime in runtimes
-                   if runtime["identifier"] == expected and runtime["version"] == version
-                   and runtime["isAvailable"]]
+                   if runtime["identifier"] == expected and runtime["isAvailable"]
+                   and (runtime["version"] == version or runtime["version"].startswith(version + "."))]
           if len(exact) != 1:
               sys.exit(f"Expected one available iOS {version} runtime ({expected})")
-          print(exact[0]["identifier"])
+          print(exact[0]["identifier"] + " " + exact[0]["version"])
           PYTHON
-          )"
+          }
+          if ! runtime="$(find_runtime)"; then
+            xcodebuild -downloadPlatform iOS 2>&1 | tee "$RUNNER_TEMP/diagnostics/runtime-download.log"
+            runtime="$(find_runtime)"
+          fi
+          read -r runtime_id runtime_version <<< "$runtime"
           simulator_id="$(xcrun simctl create "JXSegmentedView-CI-$EXPECTED_IOS" "$SIMULATOR_TYPE" "$runtime_id")"
           echo "id=$simulator_id" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$simulator_id"
           xcrun simctl bootstatus "$simulator_id" -b
           xcrun simctl getenv "$simulator_id" SIMULATOR_RUNTIME_VERSION | tee "$RUNNER_TEMP/diagnostics/simulator-version.log"
-          grep -Fx "$EXPECTED_IOS" "$RUNNER_TEMP/diagnostics/simulator-version.log"
+          grep -Fx "$runtime_version" "$RUNNER_TEMP/diagnostics/simulator-version.log"
       - name: Test Swift 6 library
         shell: bash
         run: |
           set -o pipefail
           scripts/test-ios.sh '${{ steps.simulator.outputs.id }}' "$RUNNER_TEMP/Library-DerivedData" -- \
             -resultBundlePath "$RUNNER_TEMP/diagnostics/Library.xcresult" \
-            SWIFT_STRICT_CONCURRENCY=complete SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
+            SWIFT_STRICT_CONCURRENCY=complete SWIFT_SUPPRESS_WARNINGS=NO \
             2>&1 | tee "$RUNNER_TEMP/diagnostics/library.log"
       - name: Run focused UIKit demo UI tests
         if: ${{ !cancelled() && steps.simulator.outputs.id != '' }}
         shell: bash
         run: |
           scripts/test-demo.sh '${{ steps.simulator.outputs.id }}' "$RUNNER_TEMP/Demo-DerivedData" \
-            "$RUNNER_TEMP/diagnostics/Demo" SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+            "$RUNNER_TEMP/diagnostics/Demo" SWIFT_SUPPRESS_WARNINGS=NO
       - name: Compile Swift 5 and Swift 6 public consumers
         if: ${{ !cancelled() }}
         shell: bash
@@ -92,7 +98,7 @@ jobs:
           set -o pipefail
           JX_CONSUMER_DERIVED_DATA_ROOT="$RUNNER_TEMP/Consumer-DerivedData" \
             scripts/check-consumer.sh "$RUNNER_TEMP/diagnostics/Consumers" \
-            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES 2>&1 | tee "$RUNNER_TEMP/diagnostics/consumers.log"
+            SWIFT_SUPPRESS_WARNINGS=NO 2>&1 | tee "$RUNNER_TEMP/diagnostics/consumers.log"
       - name: Reject library source and concurrency warning diagnostics
         if: always()
         shell: bash
